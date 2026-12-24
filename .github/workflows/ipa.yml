@@ -1,0 +1,62 @@
+# 未署名 ipa を作る（FR-003-060）。app/ の中身を公開リポジトリの最上位に置いて使う。
+name: スイング解析 ipa（署名なし）
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write # Releases に ipa を置くため
+concurrency:
+  group: ipa
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Flutter 3.50.1
+        run: |
+          git clone --quiet --depth 1 -b 3.50.1 https://github.com/flutter/flutter "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --exclude-tags recorded
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Flutter 3.50.1
+        run: |
+          git clone --quiet --depth 1 -b 3.50.1 https://github.com/flutter/flutter "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: iOS ビルド（署名なし）
+        run: flutter build ios --release --no-codesign --build-number "$GITHUB_RUN_NUMBER"
+      - name: ipa にまとめる
+        run: |
+          mkdir -p build/altstore/Payload
+          cp -R build/ios/iphoneos/Runner.app build/altstore/Payload/
+          cd build/altstore
+          zip -qry swing_app_unsigned.ipa Payload
+          ls -lh swing_app_unsigned.ipa
+          plutil -p Payload/Runner.app/Info.plist | grep -E 'CFBundleIdentifier|CFBundleVersion|MinimumOSVersion|NSCameraUsage|DisplayName'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ipa
+          path: build/altstore/swing_app_unsigned.ipa
+  release:
+    needs: [test, ipa] # テストとビルドの両方が通ったものだけを置く
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ipa
+      - name: Releases に置く
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" swing_app_unsigned.ipa \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "ビルド $GITHUB_RUN_NUMBER" --notes "署名なしの ipa です。"

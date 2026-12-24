@@ -1,0 +1,3 @@
+tags:
+  # 実際の素振りの記録（test/fixtures）を使うテスト。記録は公開リポジトリに載せない。
+  recorded:
